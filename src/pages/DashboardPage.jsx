@@ -1,103 +1,131 @@
-import Gauge from '../components/Gauge'
-import StatusPill from '../components/StatusPill'
-import HistoryChart from '../components/HistoryChart'
-import FeedingControl from '../components/FeedingControl'
-import CirculationPumpControl from '../components/CirculationPumpControl'
-import RefillPumpControl from '../components/RefillPumpControl'
-import EventLog from '../components/EventLog'
-import { historyData } from '../data/mockData'
-import { phZones, tempZones, turbidityZones, levelZones } from '../data/thresholds'
+import { Link } from 'react-router-dom'
+import Beaker from '../components/Beaker'
+import TrendChart from '../components/TrendChart'
+import FlowSpark from '../components/FlowSpark'
+import Notes from '../components/Notes'
+import DeviceList from '../components/DeviceList'
+import Chip from '../components/Chip'
+import { useApp } from '../state/useApp'
+import { tempStatus, turbidityStatus } from '../data/defaults'
+import { countdown, nextFeeding } from '../lib/format'
 
-export default function DashboardPage({ emergencyStop }) {
-  // Data dummy — nanti diganti dengan nilai realtime dari ESP32 lewat MQTT
-  const phValue = 7.4
-  const tempValue = 28.3
-  const turbidityValue = 32
-  const waterLevel = 78
+function statusChip(value, stale, status) {
+  if (value == null) return { tone: 'neutral', label: 'Menunggu data' }
+  if (stale) return { tone: 'warn', label: 'Data lama' }
+  return status
+}
+
+export default function DashboardPage() {
+  const { live, settings, feeding, drain, drainEvents, notes, series, servoOpen, fedToday } = useApp()
+
+  const stale = Boolean(live.lastSeen) && !live.online
+  const temp = statusChip(live.temp, stale, live.temp != null ? tempStatus(live.temp, settings) : null)
+  const turb = statusChip(live.turbidity, stale, live.turbidity != null ? turbidityStatus(live.turbidity, settings) : null)
+
+  const temps = series.map((p) => p.temp).filter((v) => v != null)
+  const next = nextFeeding(feeding.times, live.now)
+  const dayAgo = live.now.getTime() - 24 * 3600 * 1000
+  const events24 = drainEvents.filter((e) => e.end.getTime() >= dayAgo)
+  const volume24 = events24.reduce((sum, e) => sum + e.volumeL, 0)
+  const draining = drain.phase === 'draining'
+  const detecting = drain.phase === 'detecting'
 
   return (
-    <div className="page-body">
-      <section className="sensor-grid">
-        <div className="panel">
-          <p className="panel-title">pH Air</p>
-          <Gauge
-            label="Sensor pH"
-            value={phValue}
-            min={0}
-            max={14}
-            unit="pH"
-            precision={2}
-            zones={phZones}
+    <div className="page">
+      <section className="hero">
+        <div className="hero-glass">
+          <Beaker
+            temp={live.temp ?? 28}
+            turbidity={live.turbidity ?? 0}
+            settings={settings}
+            empty={live.temp == null && live.turbidity == null}
           />
         </div>
-
-        <div className="panel">
-          <p className="panel-title">Suhu Air</p>
-          <Gauge
-            label="DS18B20"
-            value={tempValue}
-            min={15}
-            max={40}
-            unit="°C"
-            precision={1}
-            zones={tempZones}
-          />
-        </div>
-
-        <div className="panel">
-          <p className="panel-title">Kekeruhan</p>
-          <Gauge
-            label="Turbidity"
-            value={turbidityValue}
-            min={0}
-            max={100}
-            unit="NTU"
-            precision={0}
-            zones={turbidityZones}
-          />
-        </div>
-
-        <div className="panel">
-          <p className="panel-title">Level Air</p>
-          <Gauge
-            label="Water Level"
-            value={waterLevel}
-            min={0}
-            max={100}
-            unit="%"
-            precision={0}
-            zones={levelZones}
-          />
+        <div className="hero-body">
+          <h1 className="hero-title">Air Kolam A1 sekarang</h1>
+          <div className="readings">
+            <div className="reading">
+              <span className="reading-name">Suhu</span>
+              <span className="reading-value">
+                {live.temp != null ? live.temp.toFixed(1) : '—'}
+                <small>°C</small>
+              </span>
+              <Chip tone={temp.tone}>{temp.label}</Chip>
+            </div>
+            <div className="reading">
+              <span className="reading-name">Kekeruhan</span>
+              <span className="reading-value">
+                {live.turbidity != null ? Math.round(live.turbidity) : '—'}
+                <small>NTU</small>
+              </span>
+              <Chip tone={turb.tone}>{turb.label}</Chip>
+            </div>
+          </div>
+          <p className="hero-note">
+            {temps.length
+              ? `Dalam 24 jam terakhir suhu bergerak antara ${Math.min(...temps).toFixed(1)} dan ${Math.max(...temps).toFixed(1)} °C. Rentang ideal yang Anda atur adalah ${settings.tempMin} sampai ${settings.tempMax} °C.`
+              : 'Belum ada data. Grafik akan terisi setelah ESP32 mulai mengirim pembacaan.'}
+          </p>
+          {series.length >= 2 ? (
+            <TrendChart series={series} settings={settings} />
+          ) : (
+            <div className="empty-chart">Grafik 24 jam muncul setelah beberapa menit data masuk.</div>
+          )}
         </div>
       </section>
 
-      <section className="panel">
-        <p className="panel-title">Ringkasan Status</p>
-        <div className="status-list">
-          <StatusPill label={`pH air normal (${phValue.toFixed(2)})`} tone="good" />
-          <StatusPill label={`Suhu air normal (${tempValue.toFixed(1)}°C)`} tone="good" />
-          <StatusPill label={`Kekeruhan normal (${turbidityValue} NTU)`} tone="good" />
-          <StatusPill label={`Level air normal (${waterLevel}%)`} tone="good" />
-          <StatusPill label="Pakan terjadwal berikutnya 17:00" tone="good" />
-          <StatusPill
-            label={emergencyStop ? 'Buzzer: emergency stop aktif' : 'Buzzer: tidak ada alarm'}
-            tone={emergencyStop ? 'critical' : 'good'}
-          />
+      <section className="duo">
+        <Link to="/pakan" className="strip strip-feed">
+          <div className="strip-head">
+            <h2>Pakan otomatis</h2>
+            <Chip tone={feeding.auto ? 'ok' : 'neutral'}>{feeding.auto ? 'Aktif' : 'Dimatikan'}</Chip>
+          </div>
+          <p className="strip-big">
+            {next ? next.time : '--:--'}
+            <span>{next ? (next.tomorrow ? 'besok' : `dalam ${countdown(next.at - live.now)}`) : 'belum ada jadwal'}</span>
+          </p>
+          <ul className="strip-times" aria-label="Jadwal pakan">
+            {feeding.times.map((t) => (
+              <li key={t} className={fedToday.includes(t) ? 'is-done' : ''}>
+                {t}
+              </li>
+            ))}
+          </ul>
+          <p className="strip-foot">
+            {servoOpen
+              ? 'Servo sedang terbuka, pakan keluar.'
+              : `Servo terbuka ${feeding.servoSeconds} detik setiap kali beri pakan.`}
+          </p>
+        </Link>
+
+        <Link to="/pembuangan" className="strip strip-drain">
+          <div className="strip-head">
+            <h2>Pembuangan air</h2>
+            <Chip tone={draining ? 'warn' : detecting ? 'neutral' : live.flow == null ? 'neutral' : 'ok'}>
+              {draining ? 'Sedang membuang' : detecting ? 'Mengecek aliran' : live.flow == null ? 'Menunggu data' : 'Tenang'}
+            </Chip>
+          </div>
+          <p className="strip-big">
+            {live.flow != null ? live.flow.toFixed(1) : '—'}
+            <span>liter per menit</span>
+          </p>
+          <FlowSpark values={live.recent} />
+          <p className="strip-foot">
+            24 jam terakhir: {events24.length} kali buang, total {Math.round(volume24)} L.
+          </p>
+        </Link>
+      </section>
+
+      <section className="cols">
+        <div>
+          <h2 className="section-title">Catatan terbaru</h2>
+          <Notes notes={notes} limit={7} />
+        </div>
+        <div>
+          <h2 className="section-title">Perangkat</h2>
+          <DeviceList />
         </div>
       </section>
-
-      <section className="panel">
-        <p className="panel-title">Riwayat pH & Suhu — 24 Jam Terakhir</p>
-        <HistoryChart data={historyData} />
-      </section>
-
-      <section className="grid-row-controls">
-        <FeedingControl disabled={emergencyStop} />
-        <CirculationPumpControl disabled={emergencyStop} />
-        <RefillPumpControl waterLevel={waterLevel} disabled={emergencyStop} />
-      </section>
-
-      <EventLog />
     </div>
   )
 }

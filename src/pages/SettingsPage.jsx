@@ -1,160 +1,184 @@
 import { useState } from 'react'
-import { defaultThresholds, defaultSchedule, defaultMqtt } from '../data/thresholds'
+import DeviceList from '../components/DeviceList'
+import { useApp } from '../state/useApp'
+import { defaultSettings, defaultMqtt } from '../data/defaults'
+
+function NumberField({ label, hint, value, onChange, step = 1, min }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        type="number"
+        className="input"
+        value={Number.isNaN(value) ? '' : value}
+        step={step}
+        min={min}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
+      />
+      {hint && <small className="hint">{hint}</small>}
+    </label>
+  )
+}
 
 export default function SettingsPage() {
-  const [schedule, setSchedule] = useState(defaultSchedule)
-  const [thresholds, setThresholds] = useState(defaultThresholds)
-  const [mqtt, setMqtt] = useState(defaultMqtt)
+  const { settings, setSettings, mqtt, setMqtt } = useApp()
+  const [form, setForm] = useState(settings)
+  const [conn, setConn] = useState(mqtt)
   const [saved, setSaved] = useState(false)
 
-  function updateSchedule(index, value) {
-    const next = [...schedule]
-    next[index] = value
-    setSchedule(next)
+  const set = (key) => (value) => {
+    setForm((f) => ({ ...f, [key]: value }))
+    setSaved(false)
+  }
+  const setC = (key, value) => {
+    setConn((c) => ({ ...c, [key]: value }))
     setSaved(false)
   }
 
-  function updateThreshold(key, value) {
-    setThresholds((t) => ({ ...t, [key]: value }))
-    setSaved(false)
-  }
+  const invalid = Object.values(form).some((v) => Number.isNaN(v)) || form.tempMin >= form.tempMax
 
-  function updateMqtt(key, value) {
-    setMqtt((m) => ({ ...m, [key]: value }))
-    setSaved(false)
-  }
-
-  function handleSave(e) {
+  function save(e) {
     e.preventDefault()
+    if (invalid) return
+    setSettings(form)
+    setMqtt(conn)
     setSaved(true)
-    // TODO: publish pengaturan ini ke topic konfigurasi MQTT / simpan ke backend
+  }
+
+  function reset() {
+    setForm(defaultSettings)
+    setConn(defaultMqtt)
+    setSaved(false)
   }
 
   return (
-    <form className="page-body" onSubmit={handleSave}>
-      <section className="panel">
-        <p className="panel-title">Jadwal Pakan Otomatis</p>
-        <div className="filter-row">
-          {schedule.map((t, i) => (
-            <div className="filter-field" key={i}>
-              <label className="control-sub">Jadwal {i + 1}</label>
-              <input
-                type="time"
-                className="input-field"
-                value={t}
-                onChange={(e) => updateSchedule(i, e.target.value)}
-              />
-            </div>
-          ))}
+    <form className="page" onSubmit={save}>
+      <header className="page-head">
+        <h1>Pengaturan</h1>
+        <p>Batas peringatan dan cara deteksi pembuangan. Jadwal pakan diatur di halaman Pakan.</p>
+      </header>
+
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Suhu air</h2>
+          <p className="muted">Di luar rentang ini, status suhu berubah menjadi waspada.</p>
+        </div>
+        <div className="settings-fields">
+          <NumberField label="Suhu terendah (°C)" value={form.tempMin} step={0.5} onChange={set('tempMin')} />
+          <NumberField label="Suhu tertinggi (°C)" value={form.tempMax} step={0.5} onChange={set('tempMax')} />
         </div>
       </section>
 
-      <section className="panel">
-        <p className="panel-title">Ambang Batas Kualitas Air</p>
-        <div className="settings-grid">
-          <div className="filter-field">
-            <label className="control-sub">pH minimum</label>
-            <input
-              type="number"
-              step="0.1"
-              className="input-field"
-              value={thresholds.phMin}
-              onChange={(e) => updateThreshold('phMin', parseFloat(e.target.value))}
-            />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">pH maksimum</label>
-            <input
-              type="number"
-              step="0.1"
-              className="input-field"
-              value={thresholds.phMax}
-              onChange={(e) => updateThreshold('phMax', parseFloat(e.target.value))}
-            />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">Suhu minimum (°C)</label>
-            <input
-              type="number"
-              step="0.5"
-              className="input-field"
-              value={thresholds.tempMin}
-              onChange={(e) => updateThreshold('tempMin', parseFloat(e.target.value))}
-            />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">Suhu maksimum (°C)</label>
-            <input
-              type="number"
-              step="0.5"
-              className="input-field"
-              value={thresholds.tempMax}
-              onChange={(e) => updateThreshold('tempMax', parseFloat(e.target.value))}
-            />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">Kekeruhan maksimum (NTU)</label>
-            <input
-              type="number"
-              step="1"
-              className="input-field"
-              value={thresholds.turbidityMax}
-              onChange={(e) => updateThreshold('turbidityMax', parseFloat(e.target.value))}
-            />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">Level air minimum (%)</label>
-            <input
-              type="number"
-              step="1"
-              className="input-field"
-              value={thresholds.levelMin}
-              onChange={(e) => updateThreshold('levelMin', parseFloat(e.target.value))}
-            />
-          </div>
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Kekeruhan</h2>
+          <p className="muted">
+            SEN0175 dibaca sebagai sinyal analog dan belum dikalibrasi, jadi angka NTU masih perkiraan.
+          </p>
+        </div>
+        <div className="settings-fields">
+          <NumberField label="Agak keruh mulai (NTU)" value={form.turbidityWarn} onChange={set('turbidityWarn')} />
+          <NumberField label="Keruh mulai (NTU)" value={form.turbidityMax} onChange={set('turbidityMax')} />
         </div>
       </section>
 
-      <section className="panel">
-        <p className="panel-title">Koneksi MQTT</p>
-        <div className="settings-grid">
-          <div className="filter-field" style={{ gridColumn: 'span 2' }}>
-            <label className="control-sub">Broker host</label>
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Deteksi pembuangan</h2>
+          <p className="muted">Mengatur kapan aliran di pipa dihitung sebagai satu kali pembuangan.</p>
+        </div>
+        <div className="settings-fields">
+          <NumberField
+            label="Debit minimum (L/menit)"
+            hint="FS300A membaca mulai 1 L/menit."
+            value={form.drainMinFlow}
+            step={0.5}
+            min={1}
+            onChange={set('drainMinFlow')}
+          />
+          <NumberField
+            label="Bertahan minimal (detik)"
+            hint="Mencegah riak kecil terhitung."
+            value={form.drainMinSeconds}
+            min={1}
+            onChange={set('drainMinSeconds')}
+          />
+          <NumberField
+            label="Volume maksimum per kejadian (L)"
+            hint="Lebih dari ini ditandai perlu dicek."
+            value={form.drainMaxVolume}
+            onChange={set('drainMaxVolume')}
+          />
+          <NumberField
+            label="Kalibrasi debit (pulsa per liter)"
+            hint="Perkiraan awal. Takar air asli lalu sesuaikan."
+            value={form.flowPulsesPerLiter}
+            onChange={set('flowPulsesPerLiter')}
+          />
+        </div>
+      </section>
+
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Koneksi MQTT</h2>
+          <p className="muted">Alamat broker tempat ESP32 mengirim data. Dashboard tersambung ulang otomatis setelah disimpan.</p>
+        </div>
+        <div className="settings-fields">
+          <label className="field field-wide">
+            <span>Alamat broker</span>
+            <input type="text" className="input" value={conn.broker} onChange={(e) => setC('broker', e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Port (WebSocket)</span>
+            <input
+              type="number"
+              className="input"
+              value={conn.port}
+              onChange={(e) => setC('port', parseInt(e.target.value, 10))}
+            />
+          </label>
+          <label className="field field-wide">
+            <span>Awalan topic</span>
             <input
               type="text"
-              className="input-field"
-              value={mqtt.broker}
-              onChange={(e) => updateMqtt('broker', e.target.value)}
+              className="input"
+              value={conn.topicPrefix}
+              onChange={(e) => setC('topicPrefix', e.target.value)}
             />
-          </div>
-          <div className="filter-field">
-            <label className="control-sub">Port (WebSocket)</label>
-            <input
-              type="number"
-              className="input-field"
-              value={mqtt.port}
-              onChange={(e) => updateMqtt('port', parseInt(e.target.value, 10))}
-            />
-          </div>
-          <div className="filter-field" style={{ gridColumn: 'span 2' }}>
-            <label className="control-sub">Topic prefix</label>
-            <input
-              type="text"
-              className="input-field"
-              value={mqtt.topicPrefix}
-              onChange={(e) => updateMqtt('topicPrefix', e.target.value)}
-            />
+          </label>
+          <div className="field-wide topics">
+            <strong>Topic yang dipakai firmware</strong>
+            <dl>
+              <dt>{conn.topicPrefix}/telemetry</dt>
+              <dd>ESP32 kirim {'{"temp":28.3,"turbidity":24,"flow":0.0}'} tiap 1–2 detik</dd>
+              <dt>{conn.topicPrefix}/event/feed</dt>
+              <dd>ESP32 lapor setelah servo bergerak: {'{"source":"auto","slot":"07:00"}'} atau {'{"source":"manual"}'}</dd>
+              <dt>{conn.topicPrefix}/cmd/feed</dt>
+              <dd>Dashboard kirim {'{"seconds":3}'} saat tombol pakan manual ditekan</dd>
+              <dt>{conn.topicPrefix}/config</dt>
+              <dd>Dashboard kirim jadwal dan ambang (retained) tiap ada perubahan</dd>
+            </dl>
           </div>
         </div>
       </section>
 
-      <div className="settings-actions">
-        <button type="submit" className="btn-primary">
-          Simpan Pengaturan
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Perangkat keras</h2>
+          <p className="muted">Daftar komponen sementara. Status diambil dari data yang masuk.</p>
+        </div>
+        <DeviceList />
+      </section>
+
+      <div className="save-bar">
+        <button type="submit" className="btn btn-primary" disabled={invalid}>
+          Simpan pengaturan
         </button>
-        {saved && (
-          <span className="save-confirm">Tersimpan (lokal — belum terhubung ke perangkat)</span>
-        )}
+        <button type="button" className="btn-quiet" onClick={reset}>
+          Kembalikan ke awal
+        </button>
+        {invalid && <span className="hint">Periksa isian: semua kolom harus berisi angka dan suhu terendah harus lebih kecil dari tertinggi.</span>}
+        {saved && <span className="saved">Tersimpan dan dikirim ke ESP32.</span>}
       </div>
     </form>
   )
