@@ -21,6 +21,12 @@ function statusFor(key, { link, live }) {
       return sensor(live.flow, 'Terbaca')
     case 'turb':
       return sensor(live.turbidity, 'Terbaca, belum dikalibrasi')
+    case 'servo':
+      if (!live.lastSeen) return waiting
+      if (!live.online) return { tone: 'warn', label: 'Data lama' }
+      if (live.feeder === true) return { tone: 'ok', label: 'Arduino merespons' }
+      if (live.feeder === false) return { tone: 'bad', label: 'Arduino tidak merespons' }
+      return { tone: 'neutral', label: 'Belum dilaporkan' }
     default:
       return { tone: 'neutral', label: 'Akan dipasang' }
   }

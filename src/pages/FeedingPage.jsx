@@ -10,6 +10,8 @@ const MAX_SLOTS = 6
 export default function FeedingPage() {
   const { feeding, setFeeding, live, fedToday, servoOpen, feedNow, feedLog, link } = useApp()
   const connected = link === 'connected'
+  const feederDown = live.feeder === false // Arduino pengendali pakan tidak menjawab
+  const ready = connected && live.online && !feederDown
   const [newTime, setNewTime] = useState('09:00')
   const exists = feeding.times.includes(newTime)
   const full = feeding.times.length >= MAX_SLOTS
@@ -107,11 +109,20 @@ export default function FeedingPage() {
           </div>
 
           <div className="feed-now">
-            <button type="button" className="btn btn-amber btn-lg" onClick={feedNow} disabled={servoOpen || !connected}>
+            <button type="button" className="btn btn-amber btn-lg" onClick={feedNow} disabled={servoOpen || !ready}>
               {servoOpen ? 'Servo sedang terbuka' : 'Beri pakan sekarang'}
             </button>
             {servoOpen && <Chip tone="ok">Pakan keluar</Chip>}
             {!connected && <p className="hint">Belum tersambung ke broker MQTT, perintah belum bisa dikirim.</p>}
+            {connected && live.online && feederDown && (
+              <p className="hint">
+                Arduino pengendali pakan tidak merespons, jadi pakan belum bisa dikirim. Cek kabel serial, GND bersama, dan
+                dayanya.
+              </p>
+            )}
+            {connected && !live.online && (
+              <p className="hint">ESP32 belum mengirim data, jadi perintah pakan belum dikirim. Cek perangkat dan Wi-Fi-nya.</p>
+            )}
           </div>
         </div>
       </section>

@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Konfigurasi lokal
+.env
+.env.*
+!.env.example
+
+# Hasil publish OTA lokal
+server_root/

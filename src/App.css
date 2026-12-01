@@ -662,6 +662,12 @@
   border-radius: 4px;
 }
 
+.note-node-ota {
+  background: var(--sea);
+  border-radius: 3px;
+  transform: rotate(45deg);
+}
+
 .note-warn .note-node {
   background: var(--warn-wash);
   border-color: var(--warn);
@@ -1171,6 +1177,27 @@
 .saved {
   color: var(--ok);
   font-weight: 600;
+}
+
+.hint-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.firmware > .devices + .devices {
+  margin-top: 8px;
+}
+
+.firmware-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.firmware-actions .hint {
+  margin-top: 0;
 }
 
 /* ───────── Responsif ───────── */

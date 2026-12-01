@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import DeviceList from '../components/DeviceList'
+import FirmwarePanel from '../components/FirmwarePanel'
 import { useApp } from '../state/useApp'
-import { defaultSettings, defaultMqtt } from '../data/defaults'
+import { defaultSettings, defaultMqtt, weakPrefix } from '../data/defaults'
 
 function NumberField({ label, hint, value, onChange, step = 1, min }) {
   return (
@@ -35,6 +36,7 @@ export default function SettingsPage() {
     setSaved(false)
   }
 
+  const prefixWarning = weakPrefix(conn.topicPrefix)
   const invalid = Object.values(form).some((v) => Number.isNaN(v)) || form.tempMin >= form.tempMax
 
   function save(e) {
@@ -145,21 +147,38 @@ export default function SettingsPage() {
               value={conn.topicPrefix}
               onChange={(e) => setC('topicPrefix', e.target.value)}
             />
+            {prefixWarning && <small className="hint hint-warn">{prefixWarning}</small>}
           </label>
           <div className="field-wide topics">
             <strong>Topic yang dipakai firmware</strong>
             <dl>
               <dt>{conn.topicPrefix}/telemetry</dt>
-              <dd>ESP32 kirim {'{"temp":28.3,"turbidity":24,"flow":0.0}'} tiap 1–2 detik</dd>
+              <dd>ESP32 kirim {'{"temp":28.3,"turbidity":24,"turbV":4.12,"flow":0.0,"feeder":1}'} tiap 1 detik</dd>
               <dt>{conn.topicPrefix}/event/feed</dt>
-              <dd>ESP32 lapor setelah servo bergerak: {'{"source":"auto","slot":"07:00"}'} atau {'{"source":"manual"}'}</dd>
+              <dd>ESP32 lapor setelah Arduino membuka katup: {'{"source":"auto","slot":"07:00"}'} atau {'{"source":"manual"}'}. Jika gagal ditambah {'"ok":false'}</dd>
               <dt>{conn.topicPrefix}/cmd/feed</dt>
               <dd>Dashboard kirim {'{"seconds":3}'} saat tombol pakan manual ditekan</dd>
               <dt>{conn.topicPrefix}/config</dt>
               <dd>Dashboard kirim jadwal dan ambang (retained) tiap ada perubahan</dd>
+              <dt>{conn.topicPrefix}/status</dt>
+              <dd>ESP32 kirim {'{"online":true,"fw":"1.0.0"}'} (retained); Last Will mengubahnya jadi offline</dd>
+              <dt>{conn.topicPrefix}/ota</dt>
+              <dd>ESP32 lapor versi, masa percobaan, blacklist, dan hasil cek update (retained)</dd>
+              <dt>{conn.topicPrefix}/cmd/ota</dt>
+              <dd>Dashboard kirim {'{"action":"check"}'} saat tombol cek pembaruan ditekan</dd>
             </dl>
           </div>
         </div>
+      </section>
+
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>Firmware dan OTA</h2>
+          <p className="muted">
+            Versi firmware di ESP32, hasil masa percobaan (Safe OTA), dan tombol untuk cek update dari server.
+          </p>
+        </div>
+        <FirmwarePanel />
       </section>
 
       <section className="settings-block">

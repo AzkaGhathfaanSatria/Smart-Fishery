@@ -14,6 +14,11 @@ import { dateKey } from '../lib/format'
                          atau {"source":"manual"} setelah servo bergerak.
     <prefix>/cmd/feed    web -> ESP32   {"seconds":3}  (pakan manual)
     <prefix>/config      web -> ESP32   JSON retained berisi jadwal dan ambang.
+    <prefix>/status      ESP32 -> web   retained {"online":true,"fw":"1.0.0"}; Last Will
+                         mengubahnya menjadi {"online":false} jika ESP32 mati mendadak.
+    <prefix>/ota         ESP32 -> web   retained status Safe OTA: versi, TRIAL/VALID,
+                         blacklist, hasil cek update terakhir.
+    <prefix>/cmd/ota     web -> ESP32   {"action":"check"} untuk cek update sekarang.
 
   Deteksi pembuangan dijalankan di sini (lib/drain.js), jadi hanya mencatat
   saat halaman terbuka.
@@ -59,6 +64,27 @@ const reviveEvents = (list) => list.map((e) => ({ ...e, start: new Date(e.start)
 const reviveNotes = (list) => list.map((n) => ({ ...n, at: new Date(n.at) }))
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const str = (v, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '')
+// Nilai di luar rentang fisik dianggap tidak terbaca, supaya data aneh tidak merusak grafik
+const inRange = (v, lo, hi) => (v != null && v >= lo && v <= hi ? v : null)
+
+const initialDevice = { online: null, fw: null, ota: null }
+
+function readOta(obj) {
+  return {
+    fw: str(obj.fw, 16),
+    board: str(obj.board, 16),
+    group: str(obj.group, 16),
+    state: ['valid', 'trial', 'updating', 'rollback'].includes(obj.state) ? obj.state : 'valid',
+    pending: str(obj.pending, 16),
+    attempts: num(obj.attempts) ?? 0,
+    max: num(obj.max) ?? 3,
+    blacklisted: str(obj.blacklisted, 16),
+    lastGood: str(obj.lastGood, 16),
+    msg: str(obj.msg, 120),
+    at: new Date(),
+  }
+}
 
 function bucketize(samples, nowMs) {
   const from = nowMs - 24 * HOUR
@@ -115,12 +141,15 @@ export default function AppProvider({ children }) {
 
   const [link, setLink] = useState('connecting') // connecting | connected | offline
   const [servoOpen, setServoOpen] = useState(false)
+  const [device, setDevice] = useState(initialDevice)
   const [drain, setDrain] = useState(initialDrain)
   const [live, setLive] = useState({
     now: new Date(),
     temp: null,
     turbidity: null,
     flow: null,
+    turbV: null,
+    feeder: null, // Arduino pengendali pakan merespons? null = firmware tidak melaporkan
     recent: [],
     lastSeen: null,
     online: false,
@@ -134,6 +163,9 @@ export default function AppProvider({ children }) {
   const lastTurbRef = useRef(null)
   const recentRef = useRef([])
   const accRef = useRef(null)
+  const deviceOnlineRef = useRef(null) // null = belum tahu, true/false dari Last Will
+  const servoTimerRef = useRef(null) // penutup tanda "servo terbuka", dibatalkan jika pakan gagal
+  const otaSeenRef = useRef(load('sf.otaseen', '', (v) => v))
 
   useEffect(() => {
     settingsRef.current = settings
@@ -181,11 +213,18 @@ export default function AppProvider({ children }) {
     (obj) => {
       const nowD = new Date()
       const nowMs = nowD.getTime()
-      const rawTemp = num(obj.temp)
-      const temp = rawTemp != null && rawTemp > -100 && rawTemp < 125 ? rawTemp : null // DS18B20 putus = -127
-      const turbidity = num(obj.turbidity) != null ? Math.max(0, obj.turbidity) : null
-      const flow = num(obj.flow) != null ? Math.max(0, obj.flow) : null
+      const temp = inRange(num(obj.temp), -55, 125) // DS18B20 putus = -127
+      const turbidity = inRange(num(obj.turbidity), 0, 5000)
+      const flow = inRange(num(obj.flow), 0, 200) // FS300A maksimum 60 L/menit
+      const turbV = inRange(num(obj.turbV), 0, 10)
+      const feeder = obj.feeder === 1 || obj.feeder === true ? true : obj.feeder === 0 || obj.feeder === false ? false : null
+      if (temp == null && turbidity == null && flow == null && turbV == null) return // bukan telemetri
       if (turbidity != null) lastTurbRef.current = turbidity
+
+      if (deviceOnlineRef.current === false) {
+        deviceOnlineRef.current = true // ada data masuk berarti ESP32 hidup lagi
+        setDevice((d) => ({ ...d, online: true }))
+      }
 
       const dt = lastMsgRef.current ? Math.min(5000, Math.max(200, nowMs - lastMsgRef.current)) : 1000
       lastMsgRef.current = nowMs
@@ -237,6 +276,8 @@ export default function AppProvider({ children }) {
         temp,
         turbidity,
         flow,
+        turbV,
+        feeder,
         recent: recentRef.current,
         lastSeen: nowD,
         online: true,
@@ -248,6 +289,20 @@ export default function AppProvider({ children }) {
   const onFeedEvent = useCallback(
     (obj) => {
       const secs = feedingRef.current.servoSeconds
+      if (obj.ok === false) {
+        // Perintah pakan ditolak atau tidak dijawab Arduino: batalkan tanda "servo terbuka"
+        clearTimeout(servoTimerRef.current)
+        setServoOpen(false)
+        const what = obj.source === 'auto' && typeof obj.slot === 'string' ? `Pakan terjadwal ${obj.slot}` : 'Pakan manual'
+        const why =
+          obj.reason === 'feeder'
+            ? 'Arduino pengendali pakan tidak merespons'
+            : obj.reason === 'busy'
+              ? 'pengendali pakan masih sibuk'
+              : 'perintah ditolak perangkat'
+        addNote({ kind: 'pakan', tone: 'warn', text: `${what} gagal: ${why}.` })
+        return
+      }
       if (obj.source === 'auto' && typeof obj.slot === 'string') {
         markFed(obj.slot)
         addNote({ kind: 'pakan', tone: 'ok', text: `Pakan diberikan sesuai jadwal ${obj.slot}, servo terbuka ${secs} detik` })
@@ -255,9 +310,49 @@ export default function AppProvider({ children }) {
         addNote({ kind: 'pakan', tone: 'ok', text: `Pakan manual diberikan, servo terbuka ${secs} detik` })
       }
       setServoOpen(true)
-      setTimeout(() => setServoOpen(false), secs * 1000)
+      clearTimeout(servoTimerRef.current)
+      servoTimerRef.current = setTimeout(() => setServoOpen(false), secs * 1000)
     },
     [addNote, markFed],
+  )
+
+  const onStatus = useCallback((obj) => {
+    const online = obj.online === true
+    deviceOnlineRef.current = online
+    setDevice((d) => ({ ...d, online, fw: str(obj.fw, 16) || d.fw }))
+    if (!online) setLive((l) => ({ ...l, online: false }))
+  }, [])
+
+  const onOta = useCallback(
+    (obj) => {
+      const ota = readOta(obj)
+      setDevice((d) => ({ ...d, ota, fw: ota.fw || d.fw }))
+
+      // Catat ke "Catatan terbaru" hanya jika ada perubahan (pesan retained dikirim ulang tiap halaman dibuka)
+      const key = `${ota.fw}|${ota.state}|${ota.blacklisted}`
+      const prev = otaSeenRef.current
+      if (key === prev) return
+      otaSeenRef.current = key
+      save('sf.otaseen', key)
+      if (!prev) return // laporan pertama, belum ada pembanding
+      const [pfw, pstate, pblack] = prev.split('|')
+      if (ota.blacklisted && ota.blacklisted !== pblack) {
+        addNote({
+          kind: 'ota',
+          tone: 'warn',
+          text: `Update v${ota.blacklisted} gagal dan di-rollback ke v${ota.lastGood || 'stable'}. Versi itu masuk blacklist.`,
+        })
+      } else if (ota.fw !== pfw) {
+        addNote({
+          kind: 'ota',
+          tone: 'ok',
+          text: `Firmware ESP32 menjadi v${ota.fw}${ota.state === 'trial' ? ', masa percobaan' : ''}.`,
+        })
+      } else if (pstate === 'trial' && ota.state === 'valid') {
+        addNote({ kind: 'ota', tone: 'ok', text: `Firmware v${ota.fw} lolos health check dan dinyatakan VALID.` })
+      }
+    },
+    [addNote],
   )
 
   // Koneksi MQTT: dibuat ulang jika broker, port, atau awalan topic berubah
@@ -274,7 +369,7 @@ export default function AppProvider({ children }) {
 
     client.on('connect', () => {
       setLink('connected')
-      client.subscribe([`${prefix}/telemetry`, `${prefix}/event/feed`])
+      client.subscribe([`${prefix}/telemetry`, `${prefix}/event/feed`, `${prefix}/status`, `${prefix}/ota`])
     })
     client.on('reconnect', () => setLink('connecting'))
     client.on('close', () => setLink('offline'))
@@ -289,19 +384,27 @@ export default function AppProvider({ children }) {
       if (!obj || typeof obj !== 'object') return
       if (topic === `${prefix}/telemetry`) onTelemetry(obj)
       else if (topic === `${prefix}/event/feed`) onFeedEvent(obj)
+      else if (topic === `${prefix}/status`) onStatus(obj)
+      else if (topic === `${prefix}/ota`) onOta(obj)
     })
 
     return () => {
       client.end(true)
       clientRef.current = null
+      deviceOnlineRef.current = null
+      setDevice(initialDevice)
     }
-  }, [mqtt.broker, mqtt.port, prefix, onTelemetry, onFeedEvent])
+  }, [mqtt.broker, mqtt.port, prefix, onTelemetry, onFeedEvent, onStatus, onOta])
 
   // Jam dan penanda "tidak ada data"
   useEffect(() => {
     const id = setInterval(() => {
       const nowD = new Date()
-      setLive((l) => ({ ...l, now: nowD, online: l.lastSeen != null && nowD - l.lastSeen < STALE_MS }))
+      setLive((l) => ({
+        ...l,
+        now: nowD,
+        online: l.lastSeen != null && nowD - l.lastSeen < STALE_MS && deviceOnlineRef.current !== false,
+      }))
       if (accRef.current && accRef.current.minute !== Math.floor(nowD.getTime() / 60000)) flushMinute()
     }, 1000)
     return () => clearInterval(id)
@@ -332,7 +435,15 @@ export default function AppProvider({ children }) {
     const secs = feedingRef.current.servoSeconds
     c.publish(`${prefix}/cmd/feed`, JSON.stringify({ seconds: secs }))
     setServoOpen(true)
-    setTimeout(() => setServoOpen(false), secs * 1000)
+    clearTimeout(servoTimerRef.current)
+    servoTimerRef.current = setTimeout(() => setServoOpen(false), secs * 1000)
+    return true
+  }, [prefix])
+
+  const checkOta = useCallback(() => {
+    const c = clientRef.current
+    if (!c || !c.connected) return false
+    c.publish(`${prefix}/cmd/ota`, JSON.stringify({ action: 'check' }))
     return true
   }, [prefix])
 
@@ -362,6 +473,8 @@ export default function AppProvider({ children }) {
     series,
     log,
     feedNow,
+    device,
+    checkOta,
   }
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

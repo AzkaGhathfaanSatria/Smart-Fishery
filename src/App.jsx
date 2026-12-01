@@ -1,12 +1,15 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import DashboardPage from './pages/DashboardPage'
-import FeedingPage from './pages/FeedingPage'
-import DrainPage from './pages/DrainPage'
-import HistoryPage from './pages/HistoryPage'
-import SettingsPage from './pages/SettingsPage'
 import { useApp } from './state/useApp'
 import { hhmm } from './lib/format'
+
+// Halaman selain dashboard dimuat saat dibuka, supaya halaman pertama cepat terbuka dari HP
+const FeedingPage = lazy(() => import('./pages/FeedingPage'))
+const DrainPage = lazy(() => import('./pages/DrainPage'))
+const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 
 function Logo() {
   return (
@@ -57,13 +60,15 @@ export default function App() {
       <NavBar />
 
       <main>
-        <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/pakan" element={<FeedingPage />} />
-          <Route path="/pembuangan" element={<DrainPage />} />
-          <Route path="/riwayat" element={<HistoryPage />} />
-          <Route path="/pengaturan" element={<SettingsPage />} />
-        </Routes>
+        <Suspense fallback={<p className="muted page">Memuat halaman…</p>}>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/pakan" element={<FeedingPage />} />
+            <Route path="/pembuangan" element={<DrainPage />} />
+            <Route path="/riwayat" element={<HistoryPage />} />
+            <Route path="/pengaturan" element={<SettingsPage />} />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   )

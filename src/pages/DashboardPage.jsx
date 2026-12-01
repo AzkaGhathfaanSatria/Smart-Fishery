@@ -1,6 +1,6 @@
+import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import Beaker from '../components/Beaker'
-import TrendChart from '../components/TrendChart'
 import FlowSpark from '../components/FlowSpark'
 import Notes from '../components/Notes'
 import DeviceList from '../components/DeviceList'
@@ -9,8 +9,14 @@ import { useApp } from '../state/useApp'
 import { tempStatus, turbidityStatus } from '../data/defaults'
 import { countdown, nextFeeding } from '../lib/format'
 
-function statusChip(value, stale, status) {
-  if (value == null) return { tone: 'neutral', label: 'Menunggu data' }
+// Recharts besar, jadi grafik dimuat terpisah agar angka suhu dan kekeruhan tampil lebih dulu
+const TrendChart = lazy(() => import('../components/TrendChart'))
+
+function statusChip(value, stale, status, receiving) {
+  if (value == null) {
+    // ESP32 sedang mengirim data tetapi sensor ini kosong: sensor atau kabelnya bermasalah
+    return receiving ? { tone: 'bad', label: 'Tidak terbaca' } : { tone: 'neutral', label: 'Menunggu data' }
+  }
   if (stale) return { tone: 'warn', label: 'Data lama' }
   return status
 }
@@ -19,8 +25,14 @@ export default function DashboardPage() {
   const { live, settings, feeding, drain, drainEvents, notes, series, servoOpen, fedToday } = useApp()
 
   const stale = Boolean(live.lastSeen) && !live.online
-  const temp = statusChip(live.temp, stale, live.temp != null ? tempStatus(live.temp, settings) : null)
-  const turb = statusChip(live.turbidity, stale, live.turbidity != null ? turbidityStatus(live.turbidity, settings) : null)
+  const receiving = live.online
+  const temp = statusChip(live.temp, stale, live.temp != null ? tempStatus(live.temp, settings) : null, receiving)
+  const turb = statusChip(
+    live.turbidity,
+    stale,
+    live.turbidity != null ? turbidityStatus(live.turbidity, settings) : null,
+    receiving,
+  )
 
   const temps = series.map((p) => p.temp).filter((v) => v != null)
   const next = nextFeeding(feeding.times, live.now)
@@ -67,7 +79,9 @@ export default function DashboardPage() {
               : 'Belum ada data. Grafik akan terisi setelah ESP32 mulai mengirim pembacaan.'}
           </p>
           {series.length >= 2 ? (
-            <TrendChart series={series} settings={settings} />
+            <Suspense fallback={<div className="empty-chart">Memuat grafik…</div>}>
+              <TrendChart series={series} settings={settings} />
+            </Suspense>
           ) : (
             <div className="empty-chart">Grafik 24 jam muncul setelah beberapa menit data masuk.</div>
           )}
