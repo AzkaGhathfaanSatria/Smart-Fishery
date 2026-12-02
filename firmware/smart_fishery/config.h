@@ -1,29 +1,29 @@
 #pragma once
 
 // ============ ISI BAGIAN INI DULU ============
-#define WIFI_SSID "ISI_NAMA_WIFI"   // harus 2.4 GHz
-#define WIFI_PASS "ISI_PASSWORD_WIFI"
+#define WIFI_SSID "PAK UDI"   // harus 2.4 GHz
+#define WIFI_PASS "04mei1960"
 
 // Broker MQTT. broker.hivemq.com adalah broker PUBLIK, jadi TOPIC_PREFIX
 // harus unik, acak, dan sama persis dengan "Awalan topic" di halaman Pengaturan web.
 // Contoh membuat awalan acak:  node -e "console.log('smartfishery/'+require('crypto').randomBytes(6).toString('hex'))"
 #define MQTT_HOST "broker.hivemq.com"
 #define MQTT_PORT 1883
-#define TOPIC_PREFIX "smartfishery/GANTI-DENGAN-AWALAN-ACAKMU"
+#define TOPIC_PREFIX "smartfishery/9bc2fed22044"
 
 // ============ OTA (praktikum Pertemuan 1-3) ============
 // ID kelompok dari lembar pembagian dosen. Format kelNN (kel01..kel11).
 // Dipakai sebagai hostname push OTA "iot-kelNN" dan folder di server OTA.
-#define GROUP_ID "kel01"
+#define GROUP_ID "poseidon"
 
 // Push OTA (Pertemuan 1): password per kelompok. 1 = aktif, 0 = nonaktif.
 #define ENABLE_PUSH_OTA 1
-#define OTA_PASSWORD "ganti-password-kelompok"
+#define OTA_PASSWORD "12345678"
 
 // Pull OTA (Pertemuan 2-3): alamat server manifest, TANPA garis miring di akhir.
 //   Lab lokal : "http://192.168.10.2:8000"
 //   HTTPS     : "https://<user>.github.io/<repo>"  (isi juga root_ca.h)
-#define SERVER_BASE "http://192.168.10.2:8000"
+#define SERVER_BASE "http://192.168.1.6:8000"
 
 // 1 = ESP32 mengecek server tiap CHECK_INTERVAL_MS dan sekali saat menyala.
 // 0 = tidak mengecek otomatis (tombol "Cek pembaruan sekarang" di web tetap bisa).
@@ -64,6 +64,10 @@
 #define FEEDER_TX 17             // ESP32 TX2: sambung ke RX Arduino
 #define FEEDER_BAUD 9600         // harus sama dengan feeder_arduino.ino
 #define FEEDER_TIMEOUT_MS 12000  // tanpa jawaban PONG selama ini, Arduino dianggap tidak merespons
+
+// Hapus tanda // di bawah HANYA jika sketch Arduino pakan sudah menangani perintah "SAFE"
+// (menutup katup). Kalau belum, biarkan nonaktif.
+// #define FEEDER_SEND_SAFE
 
 // Sudut servo. Dipakai di mode 0; untuk mode 1 atur di feeder_arduino.ino
 #define SERVO_CLOSED_DEG 0   // posisi katup pakan tertutup

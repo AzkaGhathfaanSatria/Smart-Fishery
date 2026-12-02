@@ -22,6 +22,8 @@
     <prefix>/cmd/ota     subscribe {"action":"check"}  (cek update sekarang)
     <prefix>/config      subscribe jadwal pakan dan kalibrasi (retained)
 
+  Serial Monitor (115200): 'u' cek update, 's' status OTA, 'f' tes pakan sekarang.
+
   Library: PubSubClient, ArduinoJson (v7), OneWire, DallasTemperature, ESP32Servo
 */
 
@@ -48,6 +50,18 @@
 
 // ---- Versi firmware: NAIKKAN di setiap biner baru, harus sama dengan versi di manifest ----
 const char* FW_VERSION = "1.0.0";
+
+// Harus didefinisikan sebelum fungsi mana pun: Arduino IDE membuat deklarasi fungsi otomatis di atas file.
+struct SemVer {
+  int major = 0, minor = 0, patch = 0;
+};
+
+struct FwInfo {
+  String version;
+  String url;
+  String md5;
+  size_t size = 0;
+};
 
 // ---- Injeksi kesalahan untuk uji Safe OTA (KEMBALIKAN ke 0 setelah uji) ----
 //  0 = normal
@@ -114,7 +128,10 @@ char feedPendingSlot[8] = "";
 void enterSafeState() {
   feeding = false;
 #if FEEDER_MODE == 1
+  // Perintah SAFE hanya dikirim jika sketch Arduino mengenalnya (lihat config.h)
+#ifdef FEEDER_SEND_SAFE
   FeederSerial.print("SAFE\n");  // Arduino menutup katup dan membatalkan pakan yang berjalan
+#endif
 #else
   if (servo.attached()) servo.write(SERVO_CLOSED_DEG);
 #endif
@@ -180,8 +197,8 @@ void publishFeedEvent(const char* source, const char* slot, bool ok, const char*
 
 // 1 = pakan dimulai, 0 = sedang sibuk (coba lagi nanti), -1 = gagal (tidak dicoba ulang)
 int8_t startFeed(uint8_t seconds, const char* source, const char* slot) {
-  if (feeding) return 0;
 #if FEEDER_MODE == 1
+  if (feeding || feedPending) return 0;
   if (!feederOnline) {
     Serial.println("[pakan] GAGAL: Arduino pakan tidak merespons");
     publishFeedEvent(source, slot, false, "feeder");
@@ -196,6 +213,7 @@ int8_t startFeed(uint8_t seconds, const char* source, const char* slot) {
   FeederSerial.printf("FEED %u\n", seconds);
   Serial.printf("[pakan] %s, perintah FEED %u dikirim ke Arduino\n", source, seconds);
 #else
+  if (feeding) return 0;
   servo.write(SERVO_OPEN_DEG);
   feeding = true;
   feedEndMs = millis() + (uint32_t)seconds * 1000UL;
@@ -207,6 +225,7 @@ int8_t startFeed(uint8_t seconds, const char* source, const char* slot) {
 
 #if FEEDER_MODE == 1
 void feederHandleLine(const String& line) {
+  if (line != "PONG") Serial.printf("[pakan] dari Arduino: %s\n", line.c_str());
   if (line == "PONG") {
     feederLastPong = millis();
   } else if (line.startsWith("OK FEED")) {
@@ -296,17 +315,6 @@ void scheduleTick() {
 // ============================================================
 //  SAFE OTA: status di flash, versi, health check, rollback
 // ============================================================
-struct SemVer {
-  int major = 0, minor = 0, patch = 0;
-};
-
-struct FwInfo {
-  String version;
-  String url;
-  String md5;
-  size_t size = 0;
-};
-
 // Disimpan di flash (NVS), bertahan walau reboot atau OTA.
 struct OtaState {
   uint32_t magic;
@@ -891,7 +899,7 @@ void setup() {
     }
   }
 
-  Serial.println("Ketik 'u' cek update, 's' lihat status OTA.");
+  Serial.println("Ketik 'u' cek update, 's' lihat status OTA, 'f' tes pakan.");
   lastCheck = millis();
 #if ENABLE_PULL_OTA
   if (WiFi.status() == WL_CONNECTED && !trialBoot) checkForUpdate();
@@ -938,5 +946,6 @@ void loop() {
     char c = Serial.read();
     if (c == 'u') checkRequested = true;
     if (c == 's') printState();
+    if (c == 'f') startFeed(cfg.servoSec, "manual", nullptr);
   }
 }

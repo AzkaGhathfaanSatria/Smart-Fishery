@@ -33,7 +33,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Terbitkan firmware OTA + manifest")
     p.add_argument("--root", required=True, help="folder akar server, mis. server_root")
     p.add_argument("--base-url", required=True, help="mis. http://192.168.10.2:8000")
-    p.add_argument("--group", required=True, help="mis. kel01")
+    p.add_argument("--group", required=True, help="mis. kel01 atau poseidon (sama dengan GROUP_ID di config.h)")
     p.add_argument("--board", required=True, choices=["esp8266", "esp32"])
     p.add_argument("--version", required=True, help="MAJOR.MINOR.PATCH, sama dengan FW_VERSION")
     p.add_argument("--bin", required=True, help="file .bin hasil Export Compiled Binary")
@@ -42,8 +42,8 @@ def main() -> None:
 
     if not re.fullmatch(r"\d+\.\d+\.\d+", a.version):
         fail("versi harus berformat MAJOR.MINOR.PATCH, contoh 1.2.0")
-    if not re.fullmatch(r"kel\d{2}", a.group):
-        fail("ID kelompok harus berformat kelNN, contoh kel01")
+    if not re.fullmatch(r"[a-z0-9_-]+", a.group):
+        fail("ID kelompok hanya boleh huruf kecil, angka, - dan _, contoh kel01 atau poseidon")
 
     src = Path(a.bin)
     if not src.is_file():
