@@ -893,7 +893,9 @@ void setup() {
 
   Serial.println("Ketik 'u' cek update, 's' lihat status OTA.");
   lastCheck = millis();
+#if ENABLE_PULL_OTA
   if (WiFi.status() == WL_CONNECTED && !trialBoot) checkForUpdate();
+#endif
 }
 
 void loop() {
@@ -921,7 +923,11 @@ void loop() {
   }
 
   // Jangan mulai update saat servo sedang membuka katup pakan
+#if ENABLE_PULL_OTA
   bool due = millis() - lastCheck >= CHECK_INTERVAL_MS;
+#else
+  bool due = false;
+#endif
   if ((due || checkRequested) && !feeding && !healthDeferred && WiFi.status() == WL_CONNECTED) {
     lastCheck = millis();
     checkRequested = false;

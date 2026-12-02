@@ -25,6 +25,12 @@
 //   HTTPS     : "https://<user>.github.io/<repo>"  (isi juga root_ca.h)
 #define SERVER_BASE "http://192.168.10.2:8000"
 
+// 1 = ESP32 mengecek server tiap CHECK_INTERVAL_MS dan sekali saat menyala.
+// 0 = tidak mengecek otomatis (tombol "Cek pembaruan sekarang" di web tetap bisa).
+// Biarkan 0 selama server OTA belum jalan: tiap pengecekan yang gagal menahan ESP32
+// beberapa detik, dan itu bisa mengganggu pakan terjadwal dan koneksi ke Arduino.
+#define ENABLE_PULL_OTA 0
+
 // Jeda antar-pengecekan update (ms). 60 detik untuk praktikum;
 // untuk alat yang sudah dipasang cukup 600000 (10 menit) atau lebih.
 #define CHECK_INTERVAL_MS 60000UL

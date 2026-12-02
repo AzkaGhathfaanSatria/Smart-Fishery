@@ -64,6 +64,8 @@ Pembagi ini wajib karena Arduino mengeluarkan 5 V, sedangkan pin ESP32 maksimum 
 
 Protokol (satu perintah per baris, 9600 baud): `PING`→`PONG`, `FEED <detik>`→`OK FEED` lalu `DONE`, `BUSY` jika katup masih terbuka, `SAFE`→`OK SAFE`. Sudut servo diatur di `feeder_arduino.ino`; di mode ini `SERVO_*_DEG` di `config.h` tidak dipakai. Biarkan 9600 baud: SoftwareSerial yang lebih cepat bentrok dengan library Servo.
 
+Kalau Arduino terpasang tetapi dashboard tetap menandainya tidak merespons, jalankan `tes_serial_esp32/tes_serial_esp32.ino` di ESP32 (Arduino tetap berisi `feeder_arduino.ino`). Sketch ini menguji dua arah kabel serial secara terpisah: `< PING` di Serial Monitor Arduino berarti arah ESP32 ke Arduino beres, dan `terima: "PONG"` di Serial Monitor ESP32 berarti arah Arduino ke ESP32 (lewat pembagi tegangan) beres.
+
 ## 1c. Tahap uji: sketch sederhana
 
 Sebelum memakai firmware lengkap, uji sensor, web, dan pakan dengan `uji_sensor_web/uji_sensor_web.ino`. Isinya satu file tanpa OTA dan tanpa jadwal pakan, jadi lebih mudah dicari masalahnya. Library yang dibutuhkan hanya PubSubClient, OneWire, dan DallasTemperature.
@@ -118,6 +120,8 @@ Firmware ini sudah menggabungkan kode `P1_PushOTA`, `P2_PullOTA`, dan `P3_SafeOT
 **Health check** (`projectHealthCheck()`): suhu DS18B20 harus terbaca dan masuk akal (0 sampai 60 °C, bukan -127 atau 85). Di atas itu ada pemeriksaan Wi-Fi dan sisa memori, serta I2C jika `HEALTH_I2C_ADDR` diisi. Sensor kekeruhan baru wajib terbaca jika `HEALTH_REQUIRE_TURB` diubah ke 1; biarkan 0 sampai sensornya beres.
 
 Perbedaan dari kode praktikum: Wi-Fi yang belum tersambung saat boot **tidak** membuat ESP32 restart (restart berulang akan menghabiskan jatah percobaan firmware yang sebenarnya baik); health check ditunda sampai Wi-Fi tersambung.
+
+**Pull OTA otomatis dimatikan secara bawaan** (`ENABLE_PULL_OTA 0` di `config.h`) supaya ESP32 tidak tertahan mengecek server yang belum jalan. Ubah ke `1` saat mulai menguji Pull OTA dan server sudah menyala. Tombol **Cek pembaruan sekarang** di web tetap berfungsi di kedua kondisi.
 
 ### Urutan uji dan checkpoint
 

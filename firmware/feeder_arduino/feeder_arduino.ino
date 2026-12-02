@@ -11,6 +11,9 @@
                             BUSY                (katup masih terbuka)
     SAFE                    OK SAFE             (tutup katup sekarang)
 
+  Perintah yang sama juga bisa diketik di Serial Monitor Arduino (115200, pilih "Newline"
+  di kotak bawah), misalnya "FEED 3". Ini untuk menguji servo tanpa ESP32.
+
   Penutupan katup dihitung di Arduino sendiri. Kalau kabel serial lepas atau ESP32
   mati di tengah pakan, katup tetap menutup tepat waktu.
 
@@ -41,40 +44,62 @@ Servo servo;
 
 bool valveOpen = false;
 unsigned long closeAt = 0;
-char line[24];
-uint8_t lineLen = 0;
+
+// Satu pembaca baris untuk tiap sumber perintah (kabel ke ESP32, dan USB)
+struct LineReader {
+  char buf[24];
+  uint8_t len;
+};
+LineReader linkRx = {{0}, 0};
+LineReader usbRx = {{0}, 0};
 
 void closeValve() {
   servo.write(SERVO_CLOSED_DEG);
   valveOpen = false;
 }
 
-void handleCommand(const char* cmd) {
-  Serial.print("< ");
-  Serial.println(cmd);
+// "out" adalah sumber perintah: jawaban dikirim kembali ke sumber yang sama
+void handleCommand(const char* cmd, Stream& out) {
+  if (&out != &Serial) {  // perintah dari ESP32: catat di Serial Monitor untuk debugging
+    Serial.print("< ");
+    Serial.println(cmd);
+  }
 
   if (strcmp(cmd, "PING") == 0) {
-    link.print("PONG\n");
+    out.print("PONG\n");
   } else if (strncmp(cmd, "FEED ", 5) == 0) {
     int sec = atoi(cmd + 5);
     if (sec < 1) sec = 1;
     if (sec > MAX_SECONDS) sec = MAX_SECONDS;
     if (valveOpen) {
-      link.print("BUSY\n");
+      out.print("BUSY\n");
       return;
     }
     servo.write(SERVO_OPEN_DEG);
     valveOpen = true;
     closeAt = millis() + (unsigned long)sec * 1000UL;
-    link.print("OK FEED\n");
+    out.print("OK FEED\n");
   } else if (strcmp(cmd, "SAFE") == 0) {
     closeValve();
-    link.print("OK SAFE\n");
+    out.print("OK SAFE\n");
+  }
+}
+
+void readLines(Stream& in, LineReader& r) {
+  while (in.available()) {
+    char c = (char)in.read();
+    if (c == '\n') {
+      r.buf[r.len] = '\0';
+      if (r.len > 0) handleCommand(r.buf, in);
+      r.len = 0;
+    } else if (c != '\r' && r.len < sizeof(r.buf) - 1) {
+      r.buf[r.len++] = c;
+    }
   }
 }
 
 void setup() {
-  Serial.begin(115200);  // untuk melihat perintah masuk lewat Serial Monitor
+  Serial.begin(115200);  // untuk melihat perintah masuk dan mengetik perintah uji
   link.begin(9600);
   servo.attach(PIN_SERVO);
   closeValve();
@@ -82,19 +107,12 @@ void setup() {
 }
 
 void loop() {
-  while (link.available()) {
-    char c = (char)link.read();
-    if (c == '\n') {
-      line[lineLen] = '\0';
-      if (lineLen > 0) handleCommand(line);
-      lineLen = 0;
-    } else if (c != '\r' && lineLen < sizeof(line) - 1) {
-      line[lineLen++] = c;
-    }
-  }
+  readLines(link, linkRx);
+  readLines(Serial, usbRx);
 
   if (valveOpen && (long)(millis() - closeAt) >= 0) {
     closeValve();
     link.print("DONE\n");
+    Serial.println("DONE");
   }
 }
