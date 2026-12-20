@@ -51,7 +51,7 @@
 #include "wifi_setup.h"  // WiFi fleksibel: banyak jaringan, diubah lewat USB dari web
 
 // ---- Versi firmware: NAIKKAN di setiap biner baru, harus sama dengan versi di manifest ----
-const char* FW_VERSION = "1.1.0";
+const char* FW_VERSION = "1.1.1";
 
 // Harus didefinisikan sebelum fungsi mana pun: Arduino IDE membuat deklarasi fungsi otomatis di atas file.
 struct SemVer {
