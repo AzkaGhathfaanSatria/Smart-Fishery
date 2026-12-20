@@ -1,8 +1,8 @@
 #pragma once
 
 // ============ ISI BAGIAN INI DULU ============
-#define WIFI_SSID "PAK UDI"   // harus 2.4 GHz
-#define WIFI_PASS "04mei1960"
+// WiFi tidak lagi ditulis di sini. Atur lewat halaman Pengaturan web (via USB),
+// atau buat secrets.h (lihat secrets.h.example) sebagai jaringan cadangan. Harus 2.4 GHz.
 
 // Broker MQTT. broker.hivemq.com adalah broker PUBLIK, jadi TOPIC_PREFIX
 // harus unik, acak, dan sama persis dengan "Awalan topic" di halaman Pengaturan web.

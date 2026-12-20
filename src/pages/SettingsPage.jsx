@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import DeviceList from '../components/DeviceList'
 import FirmwarePanel from '../components/FirmwarePanel'
+import WifiUsbPanel from '../components/WifiUsbPanel'
 import { useApp } from '../state/useApp'
 import { defaultSettings, defaultMqtt, weakPrefix } from '../data/defaults'
 
@@ -179,6 +180,17 @@ export default function SettingsPage() {
           </p>
         </div>
         <FirmwarePanel />
+      </section>
+
+      <section className="settings-block">
+        <div className="settings-intro">
+          <h2>WiFi alat (via USB)</h2>
+          <p className="muted">
+            Ganti jaringan WiFi ESP32 langsung dari laptop, walau alat sedang offline. Cocok saat alat dibawa ke tempat baru.
+            Butuh Chrome atau Edge.
+          </p>
+        </div>
+        <WifiUsbPanel />
       </section>
 
       <section className="settings-block">

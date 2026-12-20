@@ -30,3 +30,6 @@ dist-ssr
 
 # Hasil publish OTA lokal
 server_root/
+
+# Kredensial WiFi lokal (jangan di-commit)
+secrets.h

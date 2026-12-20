@@ -48,6 +48,8 @@
 #include <ArduinoOTA.h>
 #endif
 
+#include "wifi_setup.h"  // WiFi fleksibel: banyak jaringan, diubah lewat USB dari web
+
 // ---- Versi firmware: NAIKKAN di setiap biner baru, harus sama dengan versi di manifest ----
 const char* FW_VERSION = "1.1.0";
 
@@ -397,31 +399,135 @@ void setCheckMsg(const String& m) {
 
 // ---------- Wi-Fi, NTP, MQTT ----------
 void connectWiFi(uint32_t timeoutMs) {
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  wifiSetupBegin();
   Serial.print("[wifi] menyambung");
-  uint32_t t0 = millis();
+  uint32_t t0 = millis(), lastDot = 0;
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < timeoutMs) {
-    delay(300);
-    Serial.print(".");
+    wifiTick();
+    handleSerial();
+    delay(50);
+    if (millis() - lastDot > 500) {
+      Serial.print(".");
+      lastDot = millis();
+    }
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("\n[wifi] tersambung: ");
+    Serial.print(WiFi.SSID());
+    Serial.print("  ");
     Serial.println(WiFi.localIP());
   } else {
     // Tidak restart: restart berulang saat Wi-Fi mati akan menghabiskan jatah percobaan
     // firmware baru padahal firmware-nya tidak salah.
-    Serial.println("\n[wifi] belum tersambung, mencoba terus di latar belakang");
+    Serial.println("\n[wifi] belum tersambung, mencoba terus di latar belakang (ubah jaringan lewat USB dari halaman Pengaturan web)");
   }
 }
 
-void ensureWifi() {
-  static uint32_t lastTry = 0;
-  if (WiFi.status() == WL_CONNECTED || millis() - lastTry < 10000) return;
-  lastTry = millis();
-  Serial.println("[wifi] menyambung ulang...");
-  WiFi.disconnect();
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+// ---------- Serial: perintah dari halaman web via USB (Web Serial) ----------
+// Protokol: satu baris "SF {json}\n" dari web, dibalas satu baris "SF {json}\n".
+// Baris lain (log biasa) diabaikan oleh web. Perintah satu huruf lama tetap jalan di Serial Monitor.
+//   {"cmd":"hello"}                      -> info alat, status WiFi, daftar jaringan tersimpan
+//   {"cmd":"wifi.scan"}                  -> daftar jaringan terdeteksi (sinkron, beberapa detik)
+//   {"cmd":"wifi.add","ssid":"..","pass":".."} -> simpan, lalu langsung coba tersambung
+//   {"cmd":"wifi.del","i":0}             -> hapus jaringan tersimpan nomor i
+static String serLine;
+
+void serReply(JsonDocument& d) {
+  Serial.print("SF ");
+  serializeJson(d, Serial);
+  Serial.print("\n");
+}
+
+void serFillStatus(JsonDocument& d) {
+  d["fw"] = FW_VERSION;
+  d["connected"] = WiFi.status() == WL_CONNECTED;
+  d["ssid"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String("");
+  d["ip"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : String("");
+  d["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0;
+  d["mqtt"] = mqtt.connected();
+  JsonArray nets = d["nets"].to<JsonArray>();
+  for (uint8_t i = 0; i < wCount; i++) nets.add(wNets[i].ssid);
+}
+
+void serCommand(const String& json) {
+  JsonDocument in;
+  if (deserializeJson(in, json)) {
+    JsonDocument e;
+    e["ok"] = false;
+    e["err"] = "JSON tidak valid";
+    serReply(e);
+    return;
+  }
+  String cmd = in["cmd"] | "";
+  JsonDocument out;
+  out["cmd"] = cmd;
+  out["ok"] = true;
+
+  if (cmd == "hello" || cmd == "status") {
+    serFillStatus(out);
+  } else if (cmd == "wifi.scan") {
+    wState = W_IDLE;  // hentikan pemindaian asinkron yang sedang jalan
+    WiFi.scanDelete();
+    int n = WiFi.scanNetworks();
+    JsonArray list = out["list"].to<JsonArray>();
+    String seen = "|";
+    for (int i = 0; i < n && list.size() < 20; i++) {
+      String s = WiFi.SSID(i);
+      if (s.length() == 0 || seen.indexOf("|" + s + "|") >= 0) continue;
+      seen += s + "|";
+      JsonObject o = list.add<JsonObject>();
+      o["ssid"] = s;
+      o["rssi"] = WiFi.RSSI(i);
+      o["open"] = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+    }
+    WiFi.scanDelete();
+    wT = 0;  // pindai ulang segera setelah ini jika masih belum tersambung
+  } else if (cmd == "wifi.add") {
+    String ssid = in["ssid"] | "";
+    String pass = in["pass"] | "";
+    ssid.trim();
+    if (ssid.length() == 0 || ssid.length() > 32 || pass.length() > 63) {
+      out["ok"] = false;
+      out["err"] = "SSID wajib diisi (maks 32 karakter), password maks 63 karakter";
+    } else {
+      wifiAddNet(ssid, pass);
+      Serial.printf("[wifi] jaringan disimpan: %s\n", ssid.c_str());
+      wifiRetryNow(ssid);
+      serFillStatus(out);
+    }
+  } else if (cmd == "wifi.del") {
+    if (!wifiDelNet(in["i"] | -1)) {
+      out["ok"] = false;
+      out["err"] = "Nomor jaringan tidak ada";
+    }
+    serFillStatus(out);
+  } else {
+    out["ok"] = false;
+    out["err"] = "Perintah tidak dikenal";
+  }
+  serReply(out);
+}
+
+void handleSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      serLine.trim();
+      if (serLine.startsWith("SF ")) serCommand(serLine.substring(3));
+      serLine = "";
+      continue;
+    }
+    // Perintah satu huruf untuk Serial Monitor (tanpa perlu Enter)
+    if (serLine.length() == 0 && (c == 'u' || c == 's' || c == 'f')) {
+      if (c == 'u') checkRequested = true;
+      if (c == 's') printState();
+      if (c == 'f') startFeed(cfg.servoSec, "manual", nullptr);
+      continue;
+    }
+    if (serLine.length() < 400) serLine += c;
+    else serLine = "";
+  }
 }
 
 void syncClock() {
@@ -915,7 +1021,7 @@ void loop() {
   if (pushOtaReady) ArduinoOTA.handle();
 #endif
 
-  ensureWifi();
+  wifiTick();
   ensureMqtt();
   mqtt.loop();
 #if FEEDER_MODE == 1
@@ -942,10 +1048,5 @@ void loop() {
     checkForUpdate();
   }
 
-  if (Serial.available()) {
-    char c = Serial.read();
-    if (c == 'u') checkRequested = true;
-    if (c == 's') printState();
-    if (c == 'f') startFeed(cfg.servoSec, "manual", nullptr);
-  }
+  handleSerial();
 }
