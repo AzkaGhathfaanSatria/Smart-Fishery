@@ -49,7 +49,7 @@
 #endif
 
 // ---- Versi firmware: NAIKKAN di setiap biner baru, harus sama dengan versi di manifest ----
-const char* FW_VERSION = "1.0.0";
+const char* FW_VERSION = "1.1.0";
 
 // Harus didefinisikan sebelum fungsi mana pun: Arduino IDE membuat deklarasi fungsi otomatis di atas file.
 struct SemVer {
@@ -174,7 +174,7 @@ float readTurbidityNTU() {
   float v = (sum / 16.0f) / 1000.0f * TURB_DIVIDER_RATIO + TURB_V_TRIM;
   lastTurbV = v;
   if (v < TURB_V_DISCONNECTED) return -1.0f;
-  if (v < 2.5f) return 3000.0f;
+  // Di bawah 2.5 V (mis. daya rendah) rumus di luar jangkauan, tapi angkanya tetap ditampilkan apa adanya.
   float ntu = -1120.4f * v * v + 5742.3f * v - 4352.9f;
   if (ntu < 0) ntu = 0;
   if (ntu > 3000) ntu = 3000;
